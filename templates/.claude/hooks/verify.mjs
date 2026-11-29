@@ -7,7 +7,7 @@
 //   format         After an Edit/Write, format the edited file. A formatter error (e.g. a syntax error) goes back to Claude.
 //   commit         PreToolUse on Bash and PowerShell: blocks `git commit` while a check area with changed files has no green run for those files.
 //                  It re-runs nothing; it only reads the last green run that `stop` (and `slow`) recorded. Any other command exits at once.
-//   slow           On trial, not wired in settings.json yet (project-kickstart I-048). A second Stop hook with "asyncRewake": true:
+//   slow           A second Stop hook with "asyncRewake": true (project-kickstart I-048):
 //                  once the fast gate is green it runs SLOW_CHECKS in the background, so the turn ends without waiting.
 //                  Red exits 2, which wakes Claude with the output; green says nothing. One run at a time per worktree.
 //   worktree-create WorktreeCreate: makes the worktree itself (replacing Claude Code's own worktree creation) and returns its
@@ -26,7 +26,7 @@
 // area ใส่ไฟล์ของส่วนอื่นที่ส่วนนี้พึ่งได้ เช่น ไฟล์สัญญา API ที่ ui ใช้ หรือไฟล์ตั้งค่า build ที่รากคลัง
 // needs คือไฟล์หรือโฟลเดอร์ (จาก cwd) ที่ต้องมีก่อนรัน เช่น node_modules หรือ .venv · install คือคำสั่งติดตั้งที่จะบอกเมื่อยังไม่มี
 // ตัวอย่างข้างล่างเป็นแค่ stack ตัวอย่าง ชื่อโฟลเดอร์ (api/, ui/, app/) ให้เปลี่ยนตามโปรเจกต์จริง
-// เทสต์ที่ช้า (integration ที่ต้องใช้ DB จริง, e2e, build แอปเต็ม) ไม่ต้องใส่ ให้เขียนไว้ใน CLAUDE.md ว่ารันก่อน commit
+// เทสต์ที่ช้า (integration ที่ต้องใช้ DB จริง, ชุดเต็มที่เกินราว 30 วินาที) ไม่ต้องใส่ ให้ใส่ใน SLOW_CHECKS ข้างล่าง
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -65,7 +65,7 @@ const CHECKS = [
   // { name: "app", area: /^(lib|test)\/.*\.dart$|^pubspec\.yaml$/, cwd: ".", cmds: ["flutter analyze", "flutter test"] },
 ];
 
-// เทสต์ที่ช้าเกินด่านตอนจบเทิร์น (โหมด slow · อยู่ระหว่างลอง ยังไม่ต่อ hook ใน settings.json) รูปเดียวกับ CHECKS ปล่อยว่าง = ไม่มีอะไรเปลี่ยนเลย
+// เทสต์ที่ช้าเกินด่านตอนจบเทิร์น (โหมด slow) รูปเดียวกับ CHECKS ปล่อยว่าง = ไม่มีอะไรเปลี่ยนเลย
 // รันเบื้องหลังหลังด่านเร็วเขียว แดงแล้ว Claude ถูกปลุกพร้อมผล และ git commit ถูกบล็อกจนกว่าจะเขียวกับไฟล์ชุดนั้น
 // ชุดที่ใช้โฟลเดอร์ build ร่วมกับชุดใน CHECKS ให้ใส่ cwd เดียวกัน ด่านเร็วจะหยุดรอบที่ยังรันอยู่ก่อนรันในโฟลเดอร์นั้น
 const SLOW_CHECKS = [

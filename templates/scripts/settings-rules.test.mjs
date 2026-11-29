@@ -109,3 +109,13 @@ test("hook WorktreeCreate ต่อกับโหมด worktree-create ขอ�
   const wired = made.some((e) => (e.hooks ?? []).some((h) => String(h.command).includes("verify.mjs") && String(h.command).trim().endsWith(" worktree-create")));
   assert.ok(wired, "ไม่พบ hook WorktreeCreate ที่เรียก verify.mjs worktree-create");
 });
+
+// เทสต์ช้ารันเบื้องหลังหลังจบเทิร์นและปลุก Claude เมื่อแดง: ต้องเป็น asyncRewake และ timeout ของ hook ต้องเกินเวลาต่อคำสั่งของ SLOW_CHECKS (project-kickstart I-048)
+test("hook Stop ของโหมด slow รันเบื้องหลังและมีเวลาพอ", () => {
+  const stops = (JSON.parse(readFileSync(file, "utf8")).hooks?.Stop ?? []).flatMap((e) => e.hooks ?? []);
+  const slow = stops.find((h) => String(h.command).includes("verify.mjs") && String(h.command).trim().endsWith(" slow"));
+  assert.ok(slow, "ไม่พบ hook Stop ที่เรียก verify.mjs slow");
+  assert.equal(slow.asyncRewake, true, "hook โหมด slow ต้องตั้ง asyncRewake: true ไม่อย่างนั้นการจบเทิร์นรอเทสต์ช้า");
+  const gate = readFileSync(new URL("../.claude/hooks/verify.mjs", import.meta.url), "utf8").match(/const SLOW_TIMEOUT_MS = ([\d_]+)/);
+  if (gate) assert.ok(slow.timeout * 1000 > Number(gate[1].replaceAll("_", "")), "timeout ของ hook โหมด slow ต้องเกิน SLOW_TIMEOUT_MS");
+});
