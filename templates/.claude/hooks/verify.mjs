@@ -366,15 +366,16 @@ function worktreeCreate() {
     try {
       base = gitText(here, "rev-parse", "--verify", "HEAD");
       const exists = spawnSync("git", ["-C", main, "rev-parse", "--verify", "--quiet", `refs/heads/${branch}`]).status === 0;
-      // lock เฉพาะ worktree ของ agent ย่อย (ชื่อ agent-…) ซึ่งมี subagent-stop มาปลด · worktree ของ session (claude --worktree) ไม่มีใครปลด จึงไม่ lock
-      const lock = name.startsWith("agent-") ? ["--lock", "--reason", WORKTREE_LOCK_REASON] : [];
-      gitRaw(main, "worktree", "add", ...lock, ...(exists ? [dir, branch] : ["-b", branch, dir, base]));
+      gitRaw(main, "worktree", "add", ...(exists ? [dir, branch] : ["-b", branch, dir, base]));
     } catch (error) {
       fail(String(error.stderr || error.message).trim());
     }
     // จุดเริ่มของ worktree ให้ด่านใช้หาไฟล์ที่ agent commit ไปแล้ว (worktreeBase)
     writeFileSync(path.join(gitText(dir, "rev-parse", "--absolute-git-dir"), "CLAUDE_BASE"), base);
     copyIncluded(here, dir);
+    // lock เฉพาะ worktree ของ agent ย่อย (ชื่อ agent-…) ซึ่งมี subagent-stop มาปลด · worktree ของ session (claude --worktree) ไม่มีใครปลด จึงไม่ lock
+    // lock เป็นขั้นสุดท้ายหลังคัดลอก: ฮุกถูกตัดกลางคัน worktree ที่ค้างจะไม่ถูก lock ลบได้ด้วย git worktree remove (lock ตั้งแต่ตอนสร้างทำให้ค้างถาวร)
+    if (name.startsWith("agent-")) gitRaw(main, "worktree", "lock", "--reason", WORKTREE_LOCK_REASON, dir);
   } else if (!toplevel(dir) || path.resolve(toplevel(dir)) !== path.resolve(dir)) {
     fail(`${dir} มีอยู่แล้วแต่ไม่ใช่ worktree ของ repo นี้`);
   }
