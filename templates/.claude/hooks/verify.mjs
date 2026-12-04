@@ -137,6 +137,12 @@ const GIT_COMMIT = /\bgit\b[^;&|\n]*\scommit(\s|$)/;
 const READ_ONLY_AGENTS =/^(Explore|Plan|claude-code-guide|statusline-setup|web-fetch)$/;
 // เหตุผลที่ใส่ตอน lock worktree ที่ด่านสร้างเอง (โหมด worktree-create) ด่านปลดเฉพาะ lock ที่มีเหตุผลนี้
 const WORKTREE_LOCK_REASON = "claude agent at work (project-kickstart)";
+// โฟลเดอร์ใหญ่ที่ไม่ต้องให้ git เดินตอนหาไฟล์ตาม .worktreeinclude (git ls-files --others เดินทุกไฟล์ที่ไม่ได้ track · node_modules ของโปรเจกต์เว็บทำให้ hook เกินเพดานเวลา)
+// ใช้ pathspec รูป :(exclude,glob)**/ชื่อ/** เท่านั้น: ตรงทุกความลึกและ git ไม่เปิดโฟลเดอร์นั้น (รูป **/ชื่อ ที่ไม่มี /** git ยังเปิดเข้าไป · ทดลองด้วยโฟลเดอร์ที่ห้ามอ่าน 2026-12-04)
+// ไฟล์ใน .worktreeinclude ที่อยู่ในโฟลเดอร์เหล่านี้จะไม่ถูกคัดลอก
+const SCAN_SKIP_DIRS = ["node_modules", ".venv", "venv", "build", "dist", "target", ".dart_tool"];
+// เพดานเวลาของขั้นคัดลอกไฟล์ตาม .worktreeinclude ต้องเหลือเวลาให้ git worktree add ภายใน timeout ของ hook WorktreeCreate ใน settings.json (60 วินาที)
+const COPY_BUDGET_MS = 20_000;
 
 const input = parseInput();
 const mode = process.argv[2];
@@ -377,15 +383,20 @@ function worktreeCreate() {
 
 // ไฟล์ที่ git ignore และตรงกับ .worktreeinclude (syntax เดียวกับ .gitignore) คัดลอกจาก checkout ของ session ไป worktree ใหม่
 // Claude Code ไม่ทำขั้นนี้ให้เมื่อโปรเจกต์ต่อ hook WorktreeCreate เอง · คัดลอกไม่ได้ไม่ทำให้การสร้าง worktree ล้ม
+// git ไม่เดินเข้าโฟลเดอร์ใน SCAN_SKIP_DIRS และ .claude/worktrees (ดูที่ค่าคงที่) และทั้งขั้นต้องจบใน COPY_BUDGET_MS: เกินแล้วข้ามที่เหลือ ไม่ปล่อยให้ hook ถูกตัดกลางคัน (worktree ถูกสร้างและ lock ไว้แล้ว ตัดกลางคันจะค้าง lock)
 function copyIncluded(from, to) {
   const list = path.join(from, ".worktreeinclude");
   if (!existsSync(list)) return;
+  const deadline = Date.now() + COPY_BUDGET_MS;
   try {
-    const matched = gitRaw(from, "ls-files", "--others", "--ignored", `--exclude-from=${list}`, "-z").split("\0")
-      .filter((f) => f && !f.endsWith("/") && !/(^|\/)(node_modules|\.venv|\.git)\//.test(f) && !f.startsWith(".claude/worktrees/"));
+    const skip = [":(exclude).claude/worktrees", ...SCAN_SKIP_DIRS.map((d) => `:(exclude,glob)**/${d}/**`)];
+    const listed = execFileSync("git", ["-C", from, "-c", "core.quotepath=false", "ls-files", "--others", "--ignored", `--exclude-from=${list}`, "-z", "--", ".", ...skip],
+      { encoding: "utf8", maxBuffer: 64 * 1024 * 1024, timeout: COPY_BUDGET_MS, stdio: ["ignore", "pipe", "pipe"] });
+    const matched = listed.split("\0").filter((f) => f && !f.endsWith("/"));
     if (matched.length === 0) return;
-    const ignored = spawnSync("git", ["-C", from, "-c", "core.quotepath=false", "check-ignore", "-z", "--stdin"], { input: matched.join("\0"), encoding: "utf8" });
+    const ignored = spawnSync("git", ["-C", from, "-c", "core.quotepath=false", "check-ignore", "-z", "--stdin"], { input: matched.join("\0"), encoding: "utf8", timeout: Math.max(1, deadline - Date.now()) });
     for (const f of (ignored.stdout ?? "").split("\0").filter(Boolean)) {
+      if (Date.now() > deadline) throw new Error(`เกิน ${COPY_BUDGET_MS / 1000} วินาที`);
       mkdirSync(path.dirname(path.join(to, f)), { recursive: true });
       copyFileSync(path.join(from, f), path.join(to, f));
     }

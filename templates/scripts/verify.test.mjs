@@ -312,3 +312,42 @@ test('worktree-create makes a locked worktree from HEAD, copies the ignored file
   for (const t of [tree, own]) spawnSync('git', ['-C', dir, 'worktree', 'remove', '--force', t]);
   done(dir);
 });
+
+// ฮุก worktree-create ไม่คัดลอกไฟล์ในโฟลเดอร์ใหญ่ และขั้นคัดลอกที่เกินงบเวลาไม่ทำให้การสร้างล้ม (I-055)
+// ว่า git ไม่เปิดโฟลเดอร์เหล่านั้นจริง ไม่ได้ทดสอบด้วยเวลา (I-044): ตรวจครั้งเดียวตอนลองด้วยโฟลเดอร์ที่ห้ามอ่าน ดูที่ใบ I-055
+test('worktree-create copies the files of a glob in .worktreeinclude at any depth, skips big folders, and a copy that runs out of time still leaves a worktree', () => {
+  const dir = repo();
+  const git = (...args) => spawnSync('git', ['-C', dir, ...args], { encoding: 'utf8' }).stdout.trim();
+  writeFileSync(join(dir, '.gitignore'), '*.local\n.env\nnode_modules/\nbuild/\n');
+  writeFileSync(join(dir, '.worktreeinclude'), '*.local\n.env\n');
+  const put = (rel, text) => {
+    mkdirSync(dirname(join(dir, rel)), { recursive: true });
+    writeFileSync(join(dir, rel), text);
+  };
+  put('a.local', '1');
+  put('web/app/b.local', '2');
+  put('.env', '3');
+  put('web/node_modules/pkg/c.local', 'skip');
+  put('node_modules/pkg/.env', 'skip');
+  put('web/build/d.local', 'skip');
+  const made = run(dir, 'worktree-create', { cwd: dir, name: 'agent-glob' });
+  assert.equal(made.status, 0, made.err);
+  const tree = made.out.trim().split('\n').pop();
+  assert.equal(readFileSync(join(tree, 'a.local'), 'utf8'), '1');
+  assert.equal(readFileSync(join(tree, 'web', 'app', 'b.local'), 'utf8'), '2');
+  assert.equal(readFileSync(join(tree, '.env'), 'utf8'), '3');
+  assert.equal(existsSync(join(tree, 'web', 'node_modules')), false);
+  assert.equal(existsSync(join(tree, 'node_modules')), false);
+  assert.equal(existsSync(join(tree, 'web', 'build')), false);
+  // งบเวลาหมดตั้งแต่เริ่ม: คัดลอกไม่ได้แต่ worktree ถูกสร้าง ฮุกจบด้วย 0 และบอกใน stderr
+  const gatePath = join(dir, '.claude', 'hooks', 'verify.mjs');
+  writeFileSync(gatePath, readFileSync(gatePath, 'utf8').replace(/const COPY_BUDGET_MS = [\d_]+;/, 'const COPY_BUDGET_MS = 1;'));
+  const late = run(dir, 'worktree-create', { cwd: dir, name: 'agent-late' });
+  assert.equal(late.status, 0, late.err);
+  assert.match(late.err, /ไม่ครบ/);
+  const lateTree = late.out.trim().split('\n').pop();
+  assert.equal(git('-C', lateTree, 'branch', '--show-current'), 'worktree-agent-late');
+  assert.equal(existsSync(join(lateTree, 'a.local')), false);
+  for (const t of [tree, lateTree]) spawnSync('git', ['-C', dir, 'worktree', 'remove', '--force', t]);
+  done(dir);
+});
