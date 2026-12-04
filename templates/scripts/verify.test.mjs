@@ -27,6 +27,7 @@ function repo({ checks = '', slowChecks = '', formatters = '', commit = true } =
     .replace(/const CHECKS = \[[\s\S]*?\n\];/, `const CHECKS = [\n${checks}];`)
     .replace(/const SLOW_CHECKS = \[[\s\S]*?\n\];/, `const SLOW_CHECKS = [\n${slowChecks}];`)
     .replace(/const SLOW_START_DELAY_MS = [\d_]+;/, 'const SLOW_START_DELAY_MS = 0;')
+    .replace(/const FAST_WAIT_MS = [\d_]+;/, 'const FAST_WAIT_MS = 3000;')
     .replace(/const FORMATTERS = \[[\s\S]*?\n\];/, `const FORMATTERS = [\n${formatters}];`);
   assert.match(source, /const CHECK_TIMEOUT_MS = 1000;/, 'หา CHECK_TIMEOUT_MS ในไฟล์ด่านไม่เจอ');
   writeFileSync(join(dir, '.claude', 'hooks', 'verify.mjs'), source);
@@ -243,6 +244,40 @@ test('a slow result is dropped when its files changed during the run, and a proj
   assert.deepEqual(run(plain, 'slow', stopHook), { status: 0, out: '', err: '' });
   assert.equal(run(plain, 'commit', commitCmd()).status, 0);
   assert.equal(existsSync(join(plain, '.git', 'claude-verify-fast.lock')), false);
+  done(dir);
+});
+
+test('two fast gates in one folder run the checks once: the second waits, then finds the green result; a dead holder is not waited for; a live one is waited for only up to the limit', async () => {
+  const bump = `node -e "require('fs').appendFileSync('count.txt','x');setTimeout(()=>{},600)"`;
+  const dir = repo({ checks: check('app', '/a\.txt$/', bump) });
+  const [count, fastLock] = [join(dir, 'count.txt'), join(dir, '.git', 'claude-verify-fast.lock')];
+  writeFileSync(join(dir, 'a.txt'), 'x');
+  const stopOnce = () => new Promise((resolve) => {
+    const child = spawn(process.execPath, [join(dir, '.claude', 'hooks', 'verify.mjs'), 'stop'], { cwd: dir, env: { ...process.env, CLAUDE_PROJECT_DIR: dir }, stdio: ['pipe', 'ignore', 'ignore'] });
+    child.stdin.end('{}');
+    child.on('close', resolve);
+  });
+  assert.deepEqual(await Promise.all([stopOnce(), stopOnce()]), [0, 0]);
+  assert.equal(readFileSync(count, 'utf8'), 'x', 'the checks ran twice');
+  assert.equal(existsSync(fastLock), false, 'the lock outlived the gate');
+
+  // holder died: the lock is removed, the gate runs at once
+  writeFileSync(join(dir, 'a.txt'), 'changed');
+  const dead = spawnSync(process.execPath, ['-e', 'process.stdout.write(String(process.pid))'], { encoding: 'utf8' });
+  writeFileSync(fastLock, JSON.stringify({ pid: Number(dead.stdout) }));
+  assert.equal(await stopOnce(), 0);
+  assert.equal(readFileSync(count, 'utf8'), 'xx', 'a dead holder blocked the gate');
+  assert.equal(existsSync(fastLock), false);
+
+  // holder alive (this test process): waits, then runs without the lock and leaves the holder's lock alone
+  writeFileSync(join(dir, 'a.txt'), 'changed again');
+  writeFileSync(fastLock, JSON.stringify({ pid: process.pid }));
+  const waiting = stopOnce();
+  await sleep(1000);
+  assert.equal(readFileSync(count, 'utf8'), 'xx', 'the gate ran while a live holder had the lock');
+  assert.equal(await waiting, 0);
+  assert.equal(readFileSync(count, 'utf8'), 'xxx', 'the gate never ran after the wait limit');
+  assert.equal(JSON.parse(readFileSync(fastLock, 'utf8')).pid, process.pid, 'the gate removed a lock that was not its own');
   done(dir);
 });
 

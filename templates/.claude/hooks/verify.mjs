@@ -29,7 +29,7 @@
 // เทสต์ที่ช้า (integration ที่ต้องใช้ DB จริง, ชุดเต็มที่เกินราว 30 วินาที) ไม่ต้องใส่ ให้ใส่ใน SLOW_CHECKS ข้างล่าง
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 const CHECKS = [
@@ -93,6 +93,8 @@ const CHECK_TIMEOUT_MS = 120_000;
 const SLOW_TIMEOUT_MS = 900_000;
 // hook สองตัวของ Stop เริ่มพร้อมกัน โหมด slow รอเท่านี้ให้ด่านเร็วประกาศว่ากำลังรันก่อน แล้วรอจนด่านเร็วจบ
 const SLOW_START_DELAY_MS = 3000;
+// ด่านเร็วสองรอบในโฟลเดอร์เดียวกัน (hook Stop กับที่ Claude รันเอง) รอกัน ไม่รันซ้อน · รอไม่เกินเท่านี้ ต้องน้อยกว่า timeout ของ hook โหมด stop ใน settings.json (300 วินาที) เผื่อเวลาให้ด่านของรอบที่รอ
+const FAST_WAIT_MS = 120_000;
 // รันคำสั่งของด่านผ่านตัวคุมเล็กๆ ที่ฆ่าทั้งต้นไม้โปรเซสเมื่อเกินเวลา (timeout ของ spawnSync ฆ่าได้แค่ shell ตัวหุ้ม โปรเซสลูกบน Windows ค้างต่อ)
 // ผ่านการทดสอบบน Windows แล้ว ส่วน macOS/Linux ใช้ process group (detached + kill -pid) ยังไม่ได้ลองบนเครื่องจริง
 const CHECK_RUNNER = `
@@ -510,20 +512,35 @@ function format() {
   }
 }
 
+// ด่านเร็วรอบเดียวต่อโฟลเดอร์: ถ้ามีรอบอื่นถืออยู่และโปรเซสยังมีชีวิต รอจนจบแล้วค่อยเริ่ม (รอบที่สองมักข้ามได้เพราะลายนิ้วมือตรงกับรอบแรกที่เขียว) · lock ของโปรเซสที่ตายไปแล้วถูกลบ · รอเกิน FAST_WAIT_MS แล้วรันต่อโดยไม่ถือ lock
+function claimFastLock(lockPath) {
+  const deadline = Date.now() + FAST_WAIT_MS;
+  for (;;) {
+    try {
+      writeFileSync(lockPath, JSON.stringify({ pid: process.pid }), { flag: "wx" });
+      process.on("exit", () => rmSync(lockPath, { force: true }));
+      return;
+    } catch (error) {
+      if (error.code !== "EEXIST") return; // เขียน lock ไม่ได้ (เช่นสิทธิ์) ไม่บล็อกด่าน
+    }
+    const holder = readJson(lockPath).pid;
+    const justCreated = !Number.isInteger(holder) && Date.now() - (statSync(lockPath, { throwIfNoEntry: false })?.mtimeMs ?? 0) < 2000; // อีกโปรเซสเพิ่งสร้างและยังไม่ทันเขียน pid
+    if (!justCreated && (holder === process.pid || !alive(holder))) rmSync(lockPath, { force: true });
+    else if (Date.now() > deadline) return;
+    else Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 200);
+  }
+}
+
 function stop() {
   const gitDir = gitText(root, "rev-parse", "--absolute-git-dir");
+  // ถือ lock ก่อนอ่าน stamp: รอบที่รอไว้อาจเพิ่งเขียนผลเขียวลงไป
+  claimFastLock(path.join(gitDir, "claude-verify-fast.lock"));
   const stampPath = path.join(gitDir, "claude-verify.json");
   const stamp = readJson(stampPath);
   stamp.checks ??= {};
   const head = currentHead(); // null in a repo with no commit yet
   const changed = changedFiles(stamp.head ?? worktreeBase(gitDir), head);
-  if (SLOW_CHECKS.length > 0) {
-    // ประกาศว่าด่านเร็วกำลังรัน ให้โหมด slow ของการจบเทิร์นเดียวกันรอ
-    const fastLock = path.join(gitDir, "claude-verify-fast.lock");
-    writeJson(fastLock, { pid: process.pid });
-    process.on("exit", () => rmSync(fastLock, { force: true }));
-    stopSlowRun(gitDir);
-  }
+  if (SLOW_CHECKS.length > 0) stopSlowRun(gitDir); // lock ข้างบนบอกโหมด slow ของการจบเทิร์นเดียวกันให้รอ
 
   const failures = [];
   const failedKeys = []; // which check and command failed, without its output (timings in the output change every run)
