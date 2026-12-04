@@ -83,6 +83,10 @@ const FORMATTERS = [
 ];
 
 const OUTPUT_TAIL_LINES = 60;
+const OUTPUT_TAIL_CHARS = 3000;
+// บรรทัด "ผ่าน" ของ test runner ที่ไม่ช่วยตัดสิน: node:test (✔) และ dart/flutter test (00:03 +12: ชื่อเทสต์ · หลังเทสต์แรกที่ล้ม บรรทัดที่ผ่านก็มี -N ด้วย)
+// บรรทัดของเทสต์ที่ล้มลงท้าย [E] หรือ [F] และบรรทัดสรุป (Some tests failed / All tests) ไม่ถูกกรอง
+const PASSED_LINE = /^\s*✔ |^\d\d:\d\d(?::\d\d)? \+\d+(?: [-~]\d+)*: (?!.*(?:\[[EF]\]$|Some tests|All tests))/;
 // เวลาสูงสุดต่อหนึ่งคำสั่งของด่าน คำสั่งที่ค้าง (เช่น เทสต์โหมด watch) ถูกตัดแล้วรายงานเป็นด่านแดง ไม่ปล่อยให้ hook หมดเวลาเงียบๆ
 const CHECK_TIMEOUT_MS = 120_000;
 // เวลาสูงสุดต่อหนึ่งคำสั่งของ SLOW_CHECKS ต้องน้อยกว่า timeout ของ hook โหมด slow ใน settings.json
@@ -326,7 +330,7 @@ function runnerArgs(cmd, gitDir, ms) {
 
 function failText(check, cmd, status, ms, output) {
   const why = status === 124 ? `เกิน ${ms / 1000} วินาที คำสั่งค้างหรือช้าเกินสำหรับด่าน` : `exit ${status}`;
-  return `[${check.name}] \`${cmd}\` ล้ม (${why}) ใน ${check.cwd}/\n${tail(output)}`;
+  return `[${check.name}] \`${cmd}\` ล้ม (${why}) ใน ${check.cwd}/\n${tail(output, status === 124)}`;
 }
 
 function missingNeeds(check) {
@@ -663,6 +667,13 @@ function sha(text) {
   return createHash("sha256").update(text).digest("hex");
 }
 
-function tail(text) {
-  return text.trimEnd().split(/\r?\n/).slice(-OUTPUT_TAIL_LINES).join("\n");
+// ตัดผลของด่านก่อนส่งให้ Claude: ทิ้งบรรทัดที่ผ่าน (ตอนหมดเวลาเก็บ 3 บรรทัดที่ผ่านล่าสุดไว้ บอกว่าค้างตรงไหน) เหลือท้าย OUTPUT_TAIL_LINES บรรทัด และไม่เกิน OUTPUT_TAIL_CHARS ตัวอักษร
+function tail(text, timedOut = false) {
+  const lines = text.trimEnd().split(/\r?\n/);
+  const passed = lines.flatMap((line, i) => (PASSED_LINE.test(line) ? [i] : []));
+  const keep = new Set(timedOut ? passed.slice(-3) : []);
+  const shown = lines.filter((line, i) => !PASSED_LINE.test(line) || keep.has(i)).slice(-OUTPUT_TAIL_LINES).join("\n");
+  if (shown.length <= OUTPUT_TAIL_CHARS) return shown;
+  const cut = shown.slice(-OUTPUT_TAIL_CHARS);
+  return `(ตัดต้นผล)\n${cut.slice(cut.indexOf("\n") + 1)}`;
 }

@@ -97,6 +97,46 @@ test('a hanging check is cut at the timeout and its child process is killed too'
   done(dir);
 });
 
+// ข้อความล้มของด่านทิ้งบรรทัดที่ผ่าน เก็บบรรทัดที่ล้ม และไม่เกินเพดานตัวอักษร (I-054) · รูปบรรทัดจริงของ node:test และ dart test จับจาก runner จริงเมื่อ 2026-12-04
+// (dart: หลังเทสต์แรกที่ล้ม บรรทัดที่ผ่านก็มี -1 ด้วย จึงแยกจากบรรทัดที่ล้มด้วย [E] ท้ายบรรทัดเท่านั้น)
+function failingOutput(text) {
+  const dir = repo({ checks: check('t', '/a\\.txt$/', `node -e "process.stdout.write(require('fs').readFileSync('out.txt','utf8'));process.exit(1)"`) });
+  writeFileSync(join(dir, 'out.txt'), text);
+  writeFileSync(join(dir, 'a.txt'), 'x');
+  const r = run(dir, 'stop');
+  done(dir);
+  assert.equal(r.status, 2);
+  return r.err;
+}
+const passing = (from, to, line) => Array.from({ length: to - from + 1 }, (_, i) => line(from + i)).join('\n');
+
+test('a failed check keeps the failing lines of node:test and dart test and drops the passing ones', () => {
+  const node = `${passing(1, 40, (n) => `✔ passing case ${n} (0.1ms)`)}\n✖ the failing case (0.8ms)\n${passing(41, 60, (n) => `✔ passing case ${n} (0.1ms)`)}\nℹ fail 1`;
+  const nodeErr = failingOutput(node);
+  assert.match(nodeErr, /✖ the failing case/);
+  assert.match(nodeErr, /ℹ fail 1/);
+  assert.doesNotMatch(nodeErr, /✔ passing case/);
+  const dart = `${passing(1, 40, (n) => `00:00 +${n}: test\\x_test.dart: passing case ${n}`)}\n00:00 +41 -1: test\\x_test.dart: the failing case [E]\n${passing(42, 60, (n) => `00:00 +${n} -1: test\\x_test.dart: passing case ${n}`)}\n00:00 +60 -1: Some tests failed.`;
+  const dartErr = failingOutput(dart);
+  assert.match(dartErr, /the failing case \[E\]/);
+  assert.match(dartErr, /Some tests failed\./);
+  assert.doesNotMatch(dartErr, /passing case/);
+});
+
+test('a check cut at the timeout keeps the last three passing lines, and a long failure is capped from the front', () => {
+  const dir = repo({ checks: check('hang', '/a\\.txt$/', `node -e "console.log('00:00 +1: x: case 1\\n00:00 +2: x: case 2\\n00:00 +3: x: case 3\\n00:00 +4: x: case 4\\n00:00 +5: x: case 5');setInterval(()=>0,100)"`) });
+  writeFileSync(join(dir, 'a.txt'), 'x');
+  const cut = run(dir, 'stop').err;
+  done(dir);
+  assert.match(cut, /^00:00 \+5: x: case 5\r?$/m);
+  assert.match(cut, /^00:00 \+3: x: case 3\r?$/m);
+  assert.doesNotMatch(cut, /^00:00 \+2: /m);
+  const long = failingOutput(Array.from({ length: 200 }, (_, i) => `error ${i} ${'x'.repeat(70)}`).join('\n'));
+  assert.ok(long.length < 3400, `the failure text is ${long.length} characters`);
+  assert.match(long, /\(ตัดต้นผล\)/);
+  assert.match(long, /error 199 /);
+});
+
 const commitCmd = (command = 'git commit -m "x"') => ({ tool_name: 'Bash', tool_input: { command } });
 
 test('commit mode blocks a git commit until the gate is green for the changed files, and passes after', () => {
