@@ -24,7 +24,7 @@
 // area คือ regex ของ path ที่ถ้าเปลี่ยนแล้วต้องตรวจชุดนี้ cwd คือโฟลเดอร์ที่รันคำสั่ง (โปรเจกต์ส่วนเดียวใช้ ".")
 // cmds เป็นรายการคำสั่ง หรือฟังก์ชันที่รับไฟล์ที่เปลี่ยน (path จากราก repo) แล้วคืนรายการคำสั่ง
 // area ใส่ไฟล์ของส่วนอื่นที่ส่วนนี้พึ่งได้ เช่น ไฟล์สัญญา API ที่ ui ใช้ หรือไฟล์ตั้งค่า build ที่รากคลัง
-// needs คือไฟล์หรือโฟลเดอร์ (จาก cwd) ที่ต้องมีก่อนรัน เช่น node_modules หรือ .venv · install คือคำสั่งติดตั้งที่จะบอกเมื่อยังไม่มี
+// needs คือไฟล์หรือโฟลเดอร์ (จาก cwd) ที่ต้องมีก่อนรัน เช่น node_modules หรือ .venv · install คือคำสั่งติดตั้งที่จะบอกเมื่อยังไม่มี · ถ้า needs เป็น node_modules ด่านตรวจด้วยว่าทุกชื่อใน dependencies และ devDependencies ของ package.json ใน cwd ถูกติดตั้ง (หาขึ้นไปถึงรากของ repo) ขาดตัวไหนบอกชื่อ
 // ตัวอย่างข้างล่างเป็นแค่ stack ตัวอย่าง ชื่อโฟลเดอร์ (api/, ui/, app/) ให้เปลี่ยนตามโปรเจกต์จริง
 // เทสต์ที่ช้า (integration ที่ต้องใช้ DB จริง, ชุดเต็มที่เกินราว 30 วินาที) ไม่ต้องใส่ ให้ใส่ใน SLOW_CHECKS ข้างล่าง
 import { execFileSync, spawn, spawnSync } from "node:child_process";
@@ -342,9 +342,24 @@ function failText(check, cmd, status, ms, output) {
 }
 
 function missingNeeds(check) {
-  if (!check.needs || existsSync(path.join(root, check.cwd, check.needs))) return null;
+  if (!check.needs) return null;
   const install = check.install ? `ให้รัน \`${check.install}\`` : "ให้ติดตั้ง dependency ของส่วนนี้";
-  return `[${check.name}] ไม่มี ${check.cwd}/${check.needs} ${install} ใน ${check.cwd}/ ก่อน แล้วจบงานใหม่`;
+  if (!existsSync(path.join(root, check.cwd, check.needs))) return `[${check.name}] ไม่มี ${check.cwd}/${check.needs} ${install} ใน ${check.cwd}/ ก่อน แล้วจบงานใหม่`;
+  const absent = check.needs === "node_modules" ? undeclaredPackages(path.join(root, check.cwd)) : [];
+  if (absent.length === 0) return null;
+  return `[${check.name}] ไม่ได้ติดตั้ง ${absent.slice(0, 10).join(" ")}${absent.length > 10 ? ` และอีก ${absent.length - 10} ตัว` : ""} ที่ ${check.cwd}/package.json ประกาศไว้ ${install} ใน ${check.cwd}/ ก่อน แล้วจบงานใหม่`;
+}
+
+// ชื่อใน dependencies และ devDependencies ที่ไม่มี node_modules/<ชื่อ>/package.json ในโฟลเดอร์นี้หรือโฟลเดอร์แม่ขึ้นไปถึงราก repo (workspace ยกของไปไว้ที่ราก) · ไม่ดูเวอร์ชันและ dependency ตัวรอง
+function undeclaredPackages(dir) {
+  const manifest = readJson(path.join(dir, "package.json"));
+  const names = [...Object.keys(manifest.dependencies ?? {}), ...Object.keys(manifest.devDependencies ?? {})];
+  const homes = [];
+  for (let d = dir; ; d = path.dirname(d)) {
+    homes.push(path.join(d, "node_modules"));
+    if (d === root || d === path.dirname(d)) break;
+  }
+  return names.filter((name) => !homes.some((home) => existsSync(path.join(home, name, "package.json"))));
 }
 
 // WorktreeCreate: แทนการสร้าง worktree ของ Claude Code ทั้งหมด (agent แบบ isolation: worktree · claude --worktree · EnterWorktree)

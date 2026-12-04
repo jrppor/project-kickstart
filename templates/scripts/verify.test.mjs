@@ -71,6 +71,35 @@ test('a missing dependency names the install command of the check', () => {
   done(dir);
 });
 
+test('a declared dependency that is not installed is named once and the check does not run; a scoped name and a root-hoisted workspace package are not false alarms', () => {
+  const ran = `node -e "require('fs').writeFileSync('ran.txt','x')"`;
+  const dir = repo({ checks: check('web', '/a\.txt$/', ran, 'needs: "node_modules", install: "npm ci",') });
+  const put = (file, text = '{}') => { mkdirSync(dirname(join(dir, file)), { recursive: true }); writeFileSync(join(dir, file), text); };
+  put('package.json', JSON.stringify({ dependencies: { 'left-pad': '1', '@scope/pkg': '1' }, devDependencies: { 'dev-tool': '1' } }));
+  put('node_modules/left-pad/package.json');
+  writeFileSync(join(dir, 'a.txt'), 'x');
+  const missing = run(dir, 'stop');
+  assert.equal(missing.status, 2);
+  assert.match(missing.err, /@scope\/pkg dev-tool/);
+  assert.doesNotMatch(missing.err, /left-pad/);
+  assert.match(missing.err, /npm ci/);
+  assert.equal(existsSync(join(dir, 'ran.txt')), false, 'the check ran although a dependency is missing');
+  put('node_modules/@scope/pkg/package.json');
+  put('node_modules/dev-tool/package.json');
+  assert.equal(run(dir, 'stop').status, 0);
+  assert.equal(existsSync(join(dir, 'ran.txt')), true);
+  done(dir);
+
+  const space = repo({ checks: check('web', '/a\.txt$/', ran, 'cwd: "web", needs: "node_modules", install: "npm ci",') });
+  const at = (file, text = '{}') => { mkdirSync(dirname(join(space, file)), { recursive: true }); writeFileSync(join(space, file), text); };
+  at('web/package.json', JSON.stringify({ dependencies: { shared: '1' } }));
+  at('web/node_modules/.keep', '');
+  at('node_modules/shared/package.json');
+  at('web/a.txt', 'x');
+  assert.equal(run(space, 'stop').status, 0, 'a package hoisted to the repo root was reported missing');
+  done(space);
+});
+
 test('a formatter that is not installed is skipped with a warning, never blocks', () => {
   const dir = repo({ formatters: '  { match: /a\\.txt$/, cmd: (f) => ["no-such-formatter-xyz", [f]] },\n' });
   const file = join(dir, 'a.txt');
