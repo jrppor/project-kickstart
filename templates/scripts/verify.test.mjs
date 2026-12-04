@@ -249,7 +249,7 @@ test('a slow result is dropped when its files changed during the run, and a proj
 
 test('two fast gates in one folder run the checks once: the second waits, then finds the green result; a dead holder is not waited for; a live one is waited for only up to the limit', async () => {
   const bump = `node -e "require('fs').appendFileSync('count.txt','x');setTimeout(()=>{},600)"`;
-  const dir = repo({ checks: check('app', '/a\.txt$/', bump) });
+  const dir = repo({ checks: check('app', '/a\\.txt$/', bump) });
   const [count, fastLock] = [join(dir, 'count.txt'), join(dir, '.git', 'claude-verify-fast.lock')];
   writeFileSync(join(dir, 'a.txt'), 'x');
   const stopOnce = () => new Promise((resolve) => {
