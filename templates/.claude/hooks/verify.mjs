@@ -384,7 +384,7 @@ function worktreeCreate() {
 
 // ไฟล์ที่ git ignore และตรงกับ .worktreeinclude (syntax เดียวกับ .gitignore) คัดลอกจาก checkout ของ session ไป worktree ใหม่
 // Claude Code ไม่ทำขั้นนี้ให้เมื่อโปรเจกต์ต่อ hook WorktreeCreate เอง · คัดลอกไม่ได้ไม่ทำให้การสร้าง worktree ล้ม
-// git ไม่เดินเข้าโฟลเดอร์ใน SCAN_SKIP_DIRS และ .claude/worktrees (ดูที่ค่าคงที่) และทั้งขั้นต้องจบใน COPY_BUDGET_MS: เกินแล้วข้ามที่เหลือ ไม่ปล่อยให้ hook ถูกตัดกลางคัน (worktree ถูกสร้างและ lock ไว้แล้ว ตัดกลางคันจะค้าง lock)
+// git ไม่เดินเข้าโฟลเดอร์ใน SCAN_SKIP_DIRS และ .claude/worktrees (ดูที่ค่าคงที่) และทั้งขั้นต้องจบใน COPY_BUDGET_MS: เกินแล้วข้ามที่เหลือ ไม่ปล่อยให้ hook ถูกตัดกลางคัน (lock ตั้งหลังขั้นนี้ ตัดกลางคันจึงไม่ค้าง lock)
 function copyIncluded(from, to) {
   const list = path.join(from, ".worktreeinclude");
   if (!existsSync(list)) return;
