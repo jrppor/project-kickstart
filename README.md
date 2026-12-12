@@ -39,7 +39,7 @@ Claude จะสำรวจแบบอ่านอย่างเดียว�
 | `handoff` · `improve-codebase-architecture` | 8 | แนะนำ | mattpocock/skills |
 | `domain-modeling` · `grilling` | adopt · ขั้นที่ต้องซักถาม | เสริม | mattpocock/skills |
 | `retro` · `writing-for-agents` | ท้าย session ที่สะดุด (P9) | เสริม (`retro` เรียก `writing-for-agents` เอง) | mattpocock/skills |
-| `/security-review` | 7 | จำเป็น | มากับ Claude Code (ไม่ใช่ `security-review` ชุดเก่าที่สร้างเอง) |
+| `/security-review` | 7 | จำเป็น (อย่าตั้ง `disableBundledSkills` ตามที่ mattpocock/skills แนะนำ เพราะจะซ่อนตัวนี้จาก agent `qa`) | มากับ Claude Code (ไม่ใช่ `security-review` ชุดเก่าที่สร้างเอง) |
 | `frontend-design` | 2.5 · 4 | เสริม (ไม่มี ทำขั้นนั้นด้วยพรอมต์แทนได้) | ไม่อยู่ใน mattpocock/skills ยังไม่ได้ระบุแหล่งสาธารณะ |
 | `project-planner` | 0 (งานใหญ่) | เสริม | ไม่อยู่ใน mattpocock/skills ยังไม่ได้ระบุแหล่งสาธารณะ |
 | `run-skill-generator` | 3c | เสริม (ไม่มี ให้ Claude เขียนสกิลยกระบบตามพรอมต์ P3c) | ไม่พบแหล่งสาธารณะ |
