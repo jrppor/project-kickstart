@@ -6,7 +6,7 @@
 
 ถ้าคัดลอกไปใช้เอง ควรรู้ 3 ข้อนี้
 - `KIT` ในพรอมต์คือโฟลเดอร์ที่ clone ชุดนี้ไว้ (โฟลเดอร์ของไฟล์นี้) `/kickstart` แทนค่าให้เอง ถ้าคัดลอกเองให้แทนด้วย path เต็ม
-- คำสั่งที่พรอมต์บอกให้ "พิมพ์" (`/setup-matt-pocock-skills`, `/grill-with-docs`, `/to-spec`, `/to-tickets`, `/implement`, `/implement-spec`, `/improve-codebase-architecture`, `/handoff`) คุณต้อง **พิมพ์เอง** เพราะสกิลพวกนี้ตั้งไว้ไม่ให้ Claude เรียกเอง ส่วน `/code-review`, `/security-review`, `/diagnosing-bugs` และ `/frontend-design` Claude เรียกเองได้
+- คำสั่งที่พรอมต์บอกให้ "พิมพ์" (`/setup-matt-pocock-skills`, `/grill-with-docs`, `/to-spec`, `/to-tickets`, `/implement`, `/implement-spec`, `/improve-codebase-architecture`, `/handoff`, `/run-skill-generator` ถ้าใช้) คุณต้อง **พิมพ์เอง** เพราะสกิลพวกนี้ตั้งไว้ไม่ให้ Claude เรียกเอง ส่วน `/code-review`, `/security-review`, `/diagnosing-bugs` และ `/frontend-design` Claude เรียกเองได้
 - ทุก session ต้องเปิด **ในโฟลเดอร์โปรเจกต์** และเปิด session ใหม่ก่อนขั้น 4, 6 และ 7 (ขั้น 0–3 อยู่ session เดียวกันได้)
 - ถ้าเป็นงานใหญ่หรือตัดสินใจเรื่องโครงสร้าง เปิด plan mode ก่อนส่งพรอมต์
 
@@ -15,7 +15,7 @@
 ## P0 · ซักโจทย์ให้คม (ขั้น 0)
 
 ```text
-ผมจะเริ่มโปรเจกต์ใหม่ ช่วยซักผมทีละคำถามจนโจทย์คม แล้วเขียนเป็น docs/brief.md หนึ่งหน้า
+ผมจะเริ่มโปรเจกต์ใหม่ ช่วยซักผมจนโจทย์คม แล้วเขียนเป็น docs/brief.md หนึ่งหน้า
 
 ไอเดียตอนนี้:
 <เล่าสั้นๆ ว่าอยากสร้างอะไร ให้ใคร ทำไม>
